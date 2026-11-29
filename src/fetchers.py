@@ -158,23 +158,30 @@ def fetch_tencent(symbols: dict) -> dict:
 
 
 def fetch_eastmoney(secids: dict) -> dict:
-    """东方财富行情兜底：主要覆盖腾讯没有的跨境指数（如标普500）"""
+    """东方财富行情兜底：主要覆盖腾讯没有的指数。
+    该接口会按 IP 拦截，带 Referer 并对空响应重试一次，降低偶发失败。"""
     out = {}
+    headers = {**BASE_HEADERS, "Referer": "https://quote.eastmoney.com/"}
     for secid in secids:
-        try:
-            r = requests.get(
-                "https://push2.eastmoney.com/api/qt/stock/get",
-                params={"secid": secid, "fields": "f43,f57,f58,f170"},
-                headers=BASE_HEADERS, timeout=20)
-            d = r.json().get("data") or {}
-            if d.get("f43"):
-                out[secid] = {
-                    "price": _num(d["f43"]) / 100.0,
-                    "change_pct": _num(d.get("f170")) / 100.0
-                    if d.get("f170") is not None else None,
-                }
-        except (requests.RequestException, ValueError) as e:
-            log.warning("东财行情失败 %s: %s", secid, e)
+        for attempt in range(2):
+            try:
+                r = requests.get(
+                    "https://push2.eastmoney.com/api/qt/stock/get",
+                    params={"secid": secid, "fields": "f43,f57,f58,f170"},
+                    headers=headers, timeout=20)
+                d = r.json().get("data") or {}
+                if d.get("f43"):
+                    out[secid] = {
+                        "price": _num(d["f43"]) / 100.0,
+                        "change_pct": _num(d.get("f170")) / 100.0
+                        if d.get("f170") is not None else None,
+                    }
+                break
+            except (requests.RequestException, ValueError) as e:
+                if attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                log.warning("东财行情失败 %s: %s", secid, e)
     return out
 
 
@@ -202,28 +209,35 @@ def fetch_gold_history(start: str = "20160101") -> list:
 
 
 def _fetch_gold_eastmoney(start: str) -> list:
-    """东财 K 线（主源），被限流时换延迟镜像域名"""
-    for host in ("push2his.eastmoney.com", "push2delay.eastmoney.com"):
-        try:
-            r = requests.get(
-                f"https://{host}/api/qt/stock/kline/get",
-                params={"secid": "118.AU9999", "klt": "101", "fqt": "1",
-                        "beg": start, "end": "20500101",
-                        "fields1": "f1,f2,f3,f4,f5,f6",
-                        "fields2": "f51,f52,f53,f54,f55,f56,f57"},
-                headers=BASE_HEADERS, timeout=30)
-            klines = (r.json().get("data") or {}).get("klines") or []
-            rows = []
-            for line in klines:
-                parts = line.split(",")
-                if len(parts) >= 3:
-                    rows.append({"date": parts[0], "price": _num(parts[2])})
-            rows.sort(key=lambda x: x["date"])
-            if rows:
-                log.info("黄金 Au99.99 历史 %d 行（东财 %s）", len(rows), host)
-                return rows
-        except (requests.RequestException, ValueError) as e:
-            log.warning("东财黄金K线失败 %s: %s", host, e)
+    """东财 K 线（主源），被限流时换镜像域名并重试"""
+    headers = {**BASE_HEADERS, "Referer": "https://quote.eastmoney.com/"}
+    for host in ("push2his.eastmoney.com", "push2delay.eastmoney.com",
+                 "push2.eastmoney.com"):
+        for attempt in range(2):
+            try:
+                r = requests.get(
+                    f"https://{host}/api/qt/stock/kline/get",
+                    params={"secid": "118.AU9999", "klt": "101", "fqt": "1",
+                            "beg": start, "end": "20500101",
+                            "fields1": "f1,f2,f3,f4,f5,f6",
+                            "fields2": "f51,f52,f53,f54,f55,f56,f57"},
+                    headers=headers, timeout=30)
+                klines = (r.json().get("data") or {}).get("klines") or []
+                rows = []
+                for line in klines:
+                    parts = line.split(",")
+                    if len(parts) >= 3:
+                        rows.append({"date": parts[0], "price": _num(parts[2])})
+                rows.sort(key=lambda x: x["date"])
+                if rows:
+                    log.info("黄金 Au99.99 历史 %d 行（东财 %s）", len(rows), host)
+                    return rows
+                break
+            except (requests.RequestException, ValueError) as e:
+                if attempt == 0:
+                    time.sleep(1.5)
+                    continue
+                log.warning("东财黄金K线失败 %s: %s", host, e)
     return []
 
 
@@ -239,21 +253,31 @@ def _fetch_gold_sina(start: str = "20160101") -> list:
         end = date.today()
         while cur <= end:
             seg_end = min(cur + timedelta(days=40), end)
-            r = requests.get(
-                "https://vip.stock.finance.sina.com.cn/q/view/vGold_History.php",
-                params={"breed": "AU9999",
-                        "start": cur.isoformat(), "end": seg_end.isoformat()},
-                headers=BASE_HEADERS, timeout=20)
-            soup = BeautifulSoup(r.text, "lxml")
-            for tr in soup.find_all("tr"):
-                tds = tr.find_all("td")
-                if len(tds) < 5:
-                    continue
-                dt = tds[0].get_text(strip=True)
-                close = _num(tds[4].get_text(strip=True))
-                if close and dt[:4].isdigit() and dt not in seen:
-                    seen.add(dt)
-                    rows.append({"date": dt, "price": close})
+            soup = None
+            for attempt in range(2):
+                try:
+                    r = requests.get(
+                        "https://vip.stock.finance.sina.com.cn/q/view/vGold_History.php",
+                        params={"breed": "AU9999",
+                                "start": cur.isoformat(), "end": seg_end.isoformat()},
+                        headers=BASE_HEADERS, timeout=20)
+                    soup = BeautifulSoup(r.text, "lxml")
+                    break
+                except requests.RequestException as e:
+                    if attempt == 0:
+                        time.sleep(1.5)
+                        continue
+                    log.warning("新浪黄金分段 %s~%s 失败: %s", cur, seg_end, e)
+            if soup is not None:
+                for tr in soup.find_all("tr"):
+                    tds = tr.find_all("td")
+                    if len(tds) < 5:
+                        continue
+                    dt = tds[0].get_text(strip=True)
+                    close = _num(tds[4].get_text(strip=True))
+                    if close and dt[:4].isdigit() and dt not in seen:
+                        seen.add(dt)
+                        rows.append({"date": dt, "price": close})
             cur = seg_end + timedelta(days=1)
         rows.sort(key=lambda x: x["date"])
         if rows:
@@ -312,7 +336,8 @@ def fetch_multpl_pb() -> list:
 
 
 def danjuan_symbol(index_code: str) -> str:
-    """指数代码转蛋卷代码：000300.SH -> SH000300，399975.SZ -> SZ399975，HSTECH -> HKHSTECH"""
+    """指数代码转蛋卷代码：000300.SH -> SH000300，399975.SZ -> SZ399975，
+    000827.CSI -> SH000827（中证系列按其挂牌交易所补前缀），HSTECH -> HKHSTECH"""
     if index_code == "HSTECH":
         return "HKHSTECH"
     if "." not in index_code:
@@ -320,6 +345,11 @@ def danjuan_symbol(index_code: str) -> str:
     code, suffix = index_code.split(".", 1)
     if suffix in ("SH", "SZ"):
         return suffix + code
+    if suffix == "CSI":
+        if code.startswith("399"):
+            return "SZ" + code
+        if code[:1].isdigit() or code.startswith("H"):
+            return "SH" + code
     return ""
 
 

@@ -84,7 +84,7 @@ indexes:
     name: "环保"
     category: "行业"
     source: "csi"
-    pb_source: "factsheet"
+    pb_source: "danjuan"    # factsheet 未披露市净率，蛋卷有 10 年周频 PB
   - code: "399998.SZ"
     name: "煤炭"
     category: "行业"

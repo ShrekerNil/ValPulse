@@ -175,6 +175,18 @@ def compute_records(cfg: dict, raw: dict, tx: dict) -> list:
         comp_pct, comp_band = _composite_eval(pe_eval, pb_eval, bands)
         tx_sym = fetchers.tencent_symbol(code, meta["market"])
         quote = tx.get(tx_sym, {})
+        price, chg = quote.get("price"), quote.get("change_pct")
+        # 腾讯无行情的标的（中证 H/9 系列等）改用中证官网返回的收盘价兜底，
+        # 不再依赖东方财富行情接口
+        if price is None:
+            closes = sorted(
+                ((str(r["date"]), r["close"]) for r in (entry["pe"] or [])
+                 if isinstance(r.get("close"), (int, float))),
+                key=lambda x: x[0])
+            if closes:
+                price = closes[-1][1]
+                if len(closes) >= 2 and closes[-2][1]:
+                    chg = round((closes[-1][1] / closes[-2][1] - 1) * 100, 2)
         rec.update({
             "pe_value": pe_eval["value"], "pe_date": pe_eval["value_date"],
             "pe_percentile": pe_eval["percentile"], "pe_band": pe_eval["band"],
@@ -186,8 +198,8 @@ def compute_records(cfg: dict, raw: dict, tx: dict) -> list:
             "pb_samples": pb_eval["sample_count"],
             "comp_percentile": comp_pct, "comp_band": comp_band,
             "comp_band_cn": BAND_LABELS[comp_band],
-            "price": quote.get("price"),
-            "change_pct": quote.get("change_pct"),
+            "price": price,
+            "change_pct": chg,
         })
         records.append(rec)
     return records
@@ -228,6 +240,21 @@ def _run() -> int:
 
     log.info("开始抓取数据")
     raw, failed = fetch_all(cfg)
+
+    # 黄金价格与库内历史合并：当日抓取失败或只取到部分区间时，保留既有历史，
+    # 避免分位因数据缺口被拉偏
+    hist = db.load_series_all(conn)
+    for code, entry in raw.items():
+        if entry["meta"]["market"] != "gold":
+            continue
+        merged = {d: v for d, v in hist.get(code, {}).get("price", [])}
+        for r in entry.get("price_series") or []:
+            merged[r["date"]] = r["price"]
+        entry["price_series"] = [{"date": d, "price": v}
+                                 for d, v in sorted(merged.items())]
+        if merged and code in failed:
+            failed.remove(code)
+            log.warning("%s 当日抓取失败，已用库内 %d 条历史价续用", code, len(merged))
 
     tx_map = {}
     for item in all_indexes(cfg):
