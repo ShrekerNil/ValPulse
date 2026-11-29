@@ -11,7 +11,7 @@ fetch:
   max_retries: 3            # 单接口失败重试次数
   backoff_seconds: [20, 45, 90]  # 重试退避
 
-# A股指数：默认乐咕源（等权口径 PE-TTM / PB），历史约2005年至今
+# A股指数：默认乐咕源（加权口径 PE-TTM / PB，与中证官方整体法一致），历史约2005年至今
 # source: csi 的走中证指数官网 PE（乐咕未收录的指数，如A500、证券公司）
 # pb_source: danjuan（蛋卷周频历史）/ factsheet（中证官方PDF最新值，无历史）
 indexes:
@@ -24,7 +24,7 @@ indexes:
   - code: "000510.CSI"
     name: "中证A500"
     category: "宽基"
-    source: "csi"           # 2024年发布，中证官网有2016年起回溯PE；乐咕未收录
+    source: "csi"           # 2024-09 发布，中证官网提供回溯 PE；乐咕未收录
     pb_source: "factsheet"  # 中证官方 factsheet 最新市净率（无免费历史，分位标注数据不足）
   - code: "000852.SH"
     name: "中证1000"
