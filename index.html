@@ -68,7 +68,7 @@ section h2{font-size:20px;font-weight:700;margin:0 0 16px;padding-bottom:10px;bo
 .pill.fair{color:var(--band-fair);background:rgba(99,179,237,.15)}
 .pill.high{color:var(--band-high);background:rgba(246,173,85,.15)}
 .pill.over{color:var(--band-over);background:rgba(229,62,62,.15)}
-.spark{position:relative;height:124px;margin:4px 0 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;box-shadow:inset 0 0 12px rgba(0,212,170,.08),0 0 6px rgba(0,212,170,.05)}
+.spark{position:relative;touch-action:pan-y;height:124px;margin:4px 0 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;box-shadow:inset 0 0 12px rgba(0,212,170,.08),0 0 6px rgba(0,212,170,.05)}
 /* 全局唯一的竖线与提示框：所有走势图共用，避免多图各显一套 */
 .spLine{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(0,212,170,.7);pointer-events:none;display:none;z-index:3}
 #spTip{position:fixed;left:0;top:0;z-index:99;display:none;pointer-events:none;white-space:nowrap;
@@ -248,20 +248,36 @@ function showSparkTip(code,ev){
   spTipEl.style.top=Math.max(4,top)+"px";
 }
 
-/* 统一入口：鼠标落在哪张图就画哪张，其余图立刻收起；移出图外保留最后一次结果 */
-document.addEventListener("mousemove",ev=>{
+/* 统一入口：指针落在哪张图就画哪张，其余图立刻收起；移出图外保留最后一次结果。
+   用 pointer 事件同时覆盖鼠标与触摸（手机上没有 mousemove，只有 touch/pointer） */
+function onSparkPointer(ev){
   const el=(ev.target&&ev.target.closest)?ev.target.closest(".spark"):null;
   if(!el||!el.dataset.code||!spMeta[el.dataset.code]) return;
+  /* 触摸时指针会被隐式捕获，手指滑出图表后事件仍会继续上报；
+     超出图表边界就停住，保留最后一次在图内的位置 */
+  const r=el.getBoundingClientRect();
+  if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom) return;
   activeSpark=el.dataset.code;
   hideSparkTips(activeSpark);
   showSparkTip(activeSpark,ev);
-});
+}
+if("onpointermove" in window){
+  document.addEventListener("pointerdown",onSparkPointer,{passive:true});
+  document.addEventListener("pointermove",onSparkPointer,{passive:true});
+}else{
+  document.addEventListener("mousemove",onSparkPointer);
+}
 /* 点击图表以外区域才整体收起 */
 document.addEventListener("click",ev=>{
   if(ev.target && ev.target.closest && ev.target.closest(".spark")) return;
   activeSpark=null;
   hideSparkTips(null);
 });
+/* 页面滚动、或触摸手势被系统接管（转为滚动）时收起提示，
+   否则固定在屏幕上的提示框会脱离图表继续显示 */
+function clearSparkTips(){ activeSpark=null; hideSparkTips(null); }
+window.addEventListener("scroll",clearSparkTips,{passive:true});
+document.addEventListener("pointercancel",clearSparkTips,{passive:true});
 const sparkRO=("ResizeObserver" in window)?new ResizeObserver(es=>{
   for(const e of es){const el=e.target,ch=el.__ech;
     if(ch&&el.clientWidth>0&&el.clientHeight>0)ch.resize();}
