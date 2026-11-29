@@ -53,20 +53,27 @@ section h2{font-size:20px;font-weight:700;margin:0 0 16px;padding-bottom:10px;bo
 .watch .wt{color:#ffb74d;font-weight:700;margin-right:6px}
 .watch .wr{color:#d6e4f0}
 .cards{display:grid;grid-template-columns:repeat(auto-fit, minmax(250px, 1fr));gap:6px;margin-top:6px;width:100%}
-.card{background:var(--card);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:10px;padding:8px 10px;transition:box-shadow .2s;box-shadow:0 2px 8px rgba(0,212,170,.15)}
+.card{background:var(--card);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:10px;padding:7px 10px;transition:box-shadow .2s;box-shadow:0 2px 8px rgba(0,212,170,.15)}
 .card:hover{box-shadow:0 2px 8px rgba(0,0,0,.2)}
-.card .fund{font-size:15px;font-weight:800;margin-bottom:8px;text-align:center}
-.card .idx{font-size:11px;color:var(--ink2);margin-bottom:6px;text-align:center}
+.card .fund{font-size:15px;font-weight:800;margin-bottom:3px;text-align:center}
+.card .idx{font-size:11px;color:var(--ink2);margin-bottom:4px;text-align:center}
 .card .fc{color:#8fa3b8;font-weight:600;font-size:0.85em}
-.card .kv{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;padding:4px 0}
-.card .kv span{color:var(--ink2)}
-.card .kv em{font-style:normal;color:#8fa3b8;font-size:10.5px;margin-left:4px}
+/* 指标两列栅格：标签在上、数值在下，节省纵向空间留给走势图 */
+.card .kvgrid{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;margin:2px 0 4px}
+.card .kv{display:flex;flex-direction:column;font-size:12.5px;line-height:1.3;padding:2px 0;min-width:0}
+.card .kv span{color:var(--ink2);font-size:10.5px;letter-spacing:.2px}
+.card .kv em{font-style:normal;color:#8fa3b8;font-size:10px;margin-left:4px}
 .pill{display:inline-block;padding:2px 8px;border-radius:14px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px}
 .pill.low{color:var(--band-low);background:rgba(56,161,105,.15)}
 .pill.fair{color:var(--band-fair);background:rgba(99,179,237,.15)}
 .pill.high{color:var(--band-high);background:rgba(246,173,85,.15)}
 .pill.over{color:var(--band-over);background:rgba(229,62,62,.15)}
-.spark{height:52px;margin:4px 0 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;box-shadow:inset 0 0 12px rgba(0,212,170,.08),0 0 6px rgba(0,212,170,.05)}
+.spark{position:relative;height:124px;margin:4px 0 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;box-shadow:inset 0 0 12px rgba(0,212,170,.08),0 0 6px rgba(0,212,170,.05)}
+/* 全局唯一的竖线与提示框：所有走势图共用，避免多图各显一套 */
+.spLine{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(0,212,170,.7);pointer-events:none;display:none;z-index:3}
+#spTip{position:fixed;left:0;top:0;z-index:99;display:none;pointer-events:none;white-space:nowrap;
+  background:rgba(10,22,34,.95);border:1px solid #1e3a44;border-radius:6px;padding:5px 9px;
+  font-size:11.5px;line-height:1.5;color:#d6e4f0;box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .sig{margin-top:4px;font-size:10px;padding:4px 6px;border-radius:4px;background:rgba(255,255,255,.02);border-left:3px solid var(--accent);line-height:1.2}
 
 /* 估值表 */
@@ -198,7 +205,63 @@ const UP="#c62828", DOWN="#2e7d32";
 
 let SERIES={}, SNAPS={}, DATES=[], DATE_SRC={}, curDates=[], curDate="";
 const DEFAULT_VIEW = "prod";   /* 数据范围默认值：本地=test，远程=prod */
-const sparks={};
+const sparks={};          /* 每张走势图的 ECharts 实例（仅用于 resize / 销毁） */
+const spMeta={};          /* 每张走势图的绘制数据：容器、竖线、点序列、标签、颜色 */
+let activeSpark=null;
+const spTipEl=document.createElement("div");
+spTipEl.id="spTip";
+document.body.appendChild(spTipEl);
+
+/* 全局只有一组竖线与提示框：隐藏除 except 外所有图的竖线；except 为空时连提示框一起隐藏 */
+function hideSparkTips(except){
+  for(const k in spMeta){
+    if(k===except) continue;
+    spMeta[k].line.style.display="none";
+  }
+  if(!except) spTipEl.style.display="none";
+}
+
+/* 按鼠标位置在指定图上算出最近数据点，画出竖线并更新全局提示框 */
+function showSparkTip(code,ev){
+  const m=spMeta[code]; if(!m) return;
+  const r=m.sp.getBoundingClientRect();
+  const x=Math.max(0,Math.min(r.width-1,ev.clientX-r.left));
+  const t=m.c.convertFromPixel({xAxisIndex:0},x);
+  if(t==null) return;
+  let best=0,bd=Infinity;
+  for(let i=0;i<m.pts.length;i++){
+    const d=Math.abs(Date.parse(m.pts[i][0])-t);
+    if(d<bd){ bd=d; best=i; }
+  }
+  const pt=m.pts[best];
+  const px=m.c.convertToPixel({xAxisIndex:0},Date.parse(pt[0]));
+  m.line.style.display="block";
+  m.line.style.left=((px==null?x:px)|0)+"px";
+  spTipEl.innerHTML=`<span style="color:#8fa3b8">${pt[0]}</span><br>`
+    +`<b style="color:${m.tone}">${m.label} ${fmt(pt[1])}</b>`;
+  spTipEl.style.display="block";
+  const tw=spTipEl.offsetWidth, th=spTipEl.offsetHeight;
+  let left=ev.clientX+14, top=ev.clientY+14;
+  if(left+tw>window.innerWidth-8) left=ev.clientX-tw-14;
+  if(top+th>window.innerHeight-8) top=ev.clientY-th-14;
+  spTipEl.style.left=Math.max(4,left)+"px";
+  spTipEl.style.top=Math.max(4,top)+"px";
+}
+
+/* 统一入口：鼠标落在哪张图就画哪张，其余图立刻收起；移出图外保留最后一次结果 */
+document.addEventListener("mousemove",ev=>{
+  const el=(ev.target&&ev.target.closest)?ev.target.closest(".spark"):null;
+  if(!el||!el.dataset.code||!spMeta[el.dataset.code]) return;
+  activeSpark=el.dataset.code;
+  hideSparkTips(activeSpark);
+  showSparkTip(activeSpark,ev);
+});
+/* 点击图表以外区域才整体收起 */
+document.addEventListener("click",ev=>{
+  if(ev.target && ev.target.closest && ev.target.closest(".spark")) return;
+  activeSpark=null;
+  hideSparkTips(null);
+});
 const sparkRO=("ResizeObserver" in window)?new ResizeObserver(es=>{
   for(const e of es){const el=e.target,ch=el.__ech;
     if(ch&&el.clientWidth>0&&el.clientHeight>0)ch.resize();}
@@ -281,6 +344,9 @@ function renderCards(recs){
   const box=$("#holdingCards"); box.innerHTML="";
   if (typeof sparkRO !== "undefined" && sparkRO) sparkRO.disconnect();
   for(const k in sparks){ sparks[k].dispose&&sparks[k].dispose(); delete sparks[k]; }
+  for(const k in spMeta) delete spMeta[k];
+  activeSpark=null;
+  spTipEl.style.display="none";
   const pending=[];
   // 按 group 分组渲染；固定顺序：场外在先，未命名组归"持仓"排最后
   const byGroup={};
@@ -306,19 +372,19 @@ function renderCards(recs){
         ?`<div class="watch"><span class="wt">盯 ${h.watch.metric}</span><span class="wr">${h.watch.rule}</span></div>`:"";
       const netval=(h.etf_price!=null&&h.etf_price!==undefined)
         ?`<div class="kv"><span>净值(实时)</span><span class="v" style="color:#00d4aa;font-weight:700">${fmt(h.etf_price)}</span></div>`:"";
-      const div=document.createElement("div"); div.className="card";
-      div.innerHTML=`
-        <div class="fund">${h.fund}${h.fund_code?` <span class="fc">(${h.fund_code})</span>`:""}</div>
-        <div class="idx">跟踪：${r.name}${gold?"（商品）":""} <span class="fc">(${h.index_code||r.code})</span>${r.frequency==="monthly"?"（月频）":""}</div>
-        ${gold?`
+      const chg=`<div class="kv"><span>日涨跌</span><span class="v" style="color:${r.change_pct==null?"inherit":(r.change_pct>=0?UP:DOWN)}">${r.change_pct==null?"—":(r.change_pct>=0?"+":"")+r.change_pct.toFixed(2)+"%"}</span></div>`;
+      const metrics=gold?`
           <div class="kv"><span>金价（元/克）</span><span class="v">${fmt(r.price)}</span></div>
           <div class="kv"><span>价格历史分位</span><span class="v">${pctTxt(r.price_pct)}</span></div>`
         :`
           <div class="kv"><span>PE(TTM)</span><span class="v">${fmt(r.pe)}<em>分位 ${pctTxt(r.pe_pct)}</em></span></div>
           <div class="kv"><span>PB</span><span class="v">${fmt(r.pb)}<em>分位 ${pctTxt(r.pb_pct)}</em></span></div>
-          <div class="kv"><span>综合分位</span><span class="v"><b style="color:${BAND[compBand].color}">${pctTxt(compPct)}</b><em>${BAND[compBand].cn}</em></span></div>` }
-        ${netval}
-        <div class="kv"><span>日涨跌</span><span class="v" style="color:${r.change_pct==null?"inherit":(r.change_pct>=0?UP:DOWN)}">${r.change_pct==null?"—":(r.change_pct>=0?"+":"")+r.change_pct.toFixed(2)+"%"}</span></div>
+          <div class="kv"><span>综合分位</span><span class="v"><b style="color:${BAND[compBand].color}">${pctTxt(compPct)}</b><em>${BAND[compBand].cn}</em></span></div>`;
+      const div=document.createElement("div"); div.className="card";
+      div.innerHTML=`
+        <div class="fund">${h.fund}${h.fund_code?` <span class="fc">(${h.fund_code})</span>`:""}</div>
+        <div class="idx">跟踪：${r.name}${gold?"（商品）":""} <span class="fc">(${h.index_code||r.code})</span>${r.frequency==="monthly"?"（月频）":""}</div>
+        <div class="kvgrid">${metrics}${netval}${chg}</div>
         ${watch}
         <div class="spark" id="sp_${r.code.replace(/[^a-zA-Z0-9]/g,"_")}"></div>
         <div class="sig" style="border-left:4px solid ${sig.tone}">
@@ -334,15 +400,15 @@ function renderCards(recs){
     const pts=normPts((SERIES[p.code]||{})[metric]);
     if(pts.length<2) continue;
     const sp=p.div.querySelector(".spark"); if(!sp) continue;
+    sp.dataset.code=p.code;
     const c=echarts.init(sp);
     sparks[p.code]=c;
     sp.__ech=c;
     if(sparkRO) sparkRO.observe(sp);
     const cur=pts[pts.length-1][1], ma=seriesMean(pts);
+    const mLabel=isGold(p.code)?"金价":"PE(TTM)";
     c.setOption({grid:{left:0,right:0,top:2,bottom:2},xAxis:{type:"time",show:false},
-      yAxis:{type:"value",show:false,scale:true},tooltip:{trigger:"axis",
-      axisPointer:{type:"cross",label:{show:false}},
-      formatter:q=>`${q[0].axisValueLabel}<br>${fmt(q[0].data[1])}`},
+      yAxis:{type:"value",show:false,scale:true},
       series:[{type:"line",data:pts,showSymbol:false,smooth:true,
         lineStyle:{width:2.8,color:p.tone},areaStyle:{color:p.tone,opacity:0.35},
         markLine:{silent:true,symbol:"none",animation:false,label:{show:false},
@@ -350,6 +416,11 @@ function renderCards(recs){
             {yAxis:cur,lineStyle:{color:p.tone,width:1.4,type:"dashed"}},
             {yAxis:ma,lineStyle:{color:"#90a4ae",width:1,type:"dashed"}}
           ].filter(d=>d.yAxis!=null)}}]});
+    /* 每张图只额外挂一条竖线，提示框由全局唯一元素负责 */
+    const line=document.createElement("div");
+    line.className="spLine";
+    sp.appendChild(line);
+    spMeta[p.code]={c,sp,line,pts,label:mLabel,tone:p.tone};
   }
 }
 
