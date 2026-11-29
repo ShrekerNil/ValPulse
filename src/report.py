@@ -180,7 +180,7 @@ footer p{margin:4px 0}
   <footer>
     <p>免责声明：本看板数据来源于公开渠道，分位与信号均为历史统计口径，不构成任何投资建议。市场有风险，投资需谨慎。</p>
     <p>数据源：乐咕乐股（A股 PE/PB）、中证指数官网（PE/factsheet 最新 PB）、蛋卷基金（PB）、腾讯行情、东方财富（黄金/跨境）。</p>
-    <p>ValPulse 每周六自动生成 · 报告日期 __REPORT_DATE__</p>
+    <p>ValPulse 每日 20:00（北京时间）自动生成 · 报告日期 __REPORT_DATE__</p>
   </footer>
 </div>
 </div>
@@ -188,7 +188,6 @@ footer p{margin:4px 0}
 <script>
 /* ===== 数据 ===== */
 const HOLDINGS = __HOLDINGS__;        /* [{fund, code}] */
-const BROAD = __BROAD__;              /* 大盘温度合成用宽基代码 */
 const WINDOW_YEARS = __WINDOW_YEARS__;
 const BAND = {
   undervalued:{cn:"低估", color:"#2e7d32", bg:"#e8f5e9"},
@@ -211,7 +210,7 @@ const TEMP_BANDS = [
 const UP="#c62828", DOWN="#2e7d32";
 
 let SERIES={}, SNAPS={}, DATES=[], DATE_SRC={}, curDates=[], curDate="";
-const DEFAULT_VIEW = __DEFAULT_VIEW__;   /* 数据范围默认值：本地=all，远程=prod */
+const DEFAULT_VIEW = __DEFAULT_VIEW__;   /* 数据范围默认值：本地=test，远程=prod */
 const sparks={};
 const sparkRO=("ResizeObserver" in window)?new ResizeObserver(es=>{
   for(const e of es){const el=e.target,ch=el.__ech;
@@ -290,18 +289,6 @@ function renderPortfolioBar(recs){
        ${notes.length?"综合分位基于 "+pcts.length+" 只有估值分位持仓合成；"+notes.join("；")
                      :"基于 "+pcts.length+" 只持仓综合分位（PE/PB 等权）合成"}</span>`;
 }
-function renderMarketBar(recs){
-  const pcts=BROAD.map(c=>recs[c]?compOf(recs[c])[0]:null).filter(v=>v!=null);
-  const t=mean(pcts),[band,act]=tempBand(t);
-  $("#marketBar").innerHTML= t==null
-    ? `<span class="t">—</span><span class="meta">宽基数据不足</span>`
-    : `<span class="t">${t.toFixed(0)}℃</span>
-       <span class="meta"><b>${band}</b> · ${act}<br>基于 ${pcts.length} 只宽基综合分位（PE/PB 等权）合成</span>`;
-  $("#bandLegend").innerHTML=Object.values(BAND).map(b=>
-    `<span><span class="pill" style="color:${b.color};background:${b.bg}">${b.cn}</span></span>`
-  ).join("");
-}
-
 /* ===== 渲染：持仓卡片 ===== */
 function renderCards(recs){
   const box=$("#holdingCards"); box.innerHTML="";
@@ -475,7 +462,7 @@ function renderMap(recs){
         label:{show:true,formatter:d=>shortName(d.name)+"·PE",position:"top",distance:2,fontSize:9,color:"#8b9aab"}}
     ]
   },true);
-  $("#mapHint").textContent="横轴=PE分位，纵轴=PB分位；左下斜线外侧=低估（PE+PB<50）、两线之间=合理、右上斜线外侧=高估（>150）；底部灰点为仅有PE（PB待补）的标的。";
+  $("#mapHint").textContent="横轴=PE分位，纵轴=PB分位；本图采用几何分区：左下斜线外侧=低估（PE+PB<50）、两线之间=合理、右上斜线外侧=高估（>150），与20/70/90分级是两套口径；底部灰点为仅有PE（PB待补）的标的。";
   const groups={低估:[],合理:[],高估:[]};
   for(const r of pts){
     const s=r.pe_pct + r.pb_pct;
@@ -530,8 +517,6 @@ Promise.all([
   srcSel.addEventListener("change",()=>{curView=srcSel.value; refreshDates(); switchDate(curDate);});
   refreshDates();
 
-  const codes=Object.keys(SNAPS[curDate]||{});
-
   switchDate(curDate);
 
   window.addEventListener("resize",()=>{pepbMap.resize();
@@ -546,7 +531,7 @@ Promise.all([
 """
 
 
-def render_dashboard(out_dir: Path, report_date: str, holdings: list, broad: list,
+def render_dashboard(out_dir: Path, report_date: str, holdings: list,
                      window_years: int = 10, default_view: str = "all"):
     """渲染单页看板到 out_dir/index.html（数据文件由 export_web_data 先行导出）"""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -558,7 +543,6 @@ def render_dashboard(out_dir: Path, report_date: str, holdings: list, broad: lis
                   "watch": h.get("watch"), "etf": h.get("etf"),
                   "etf_price": h.get("etf_price")} for h in holdings],
                 ensure_ascii=False))
-            .replace("__BROAD__", json.dumps(broad, ensure_ascii=False))
             .replace("__WINDOW_YEARS__", str(window_years))
             .replace("__DEFAULT_VIEW__", json.dumps(default_view)))
     path = out_dir / "index.html"

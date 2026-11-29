@@ -8,9 +8,7 @@
 """
 import json
 import logging
-import os
 import sqlite3
-from datetime import date
 from pathlib import Path
 
 log = logging.getLogger("valpulse.db")
@@ -18,7 +16,6 @@ log = logging.getLogger("valpulse.db")
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # 单一库 + source 标记区分测试/正式：本地跑标 test，GitHub Actions 跑标 prod
 DB_PATH = DATA_DIR / "valuation.db"
-SNAPSHOT_DIR = DATA_DIR / "snapshots"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS series (
@@ -43,10 +40,6 @@ CREATE TABLE IF NOT EXISTS snapshots (
     pb_pct   REAL,
     pb_band  TEXT,
     pb_samples INTEGER,
-    dy       REAL,
-    dy_pct   REAL,
-    dy_band  TEXT,
-    dy_samples INTEGER,
     comp_pct REAL,
     comp_band TEXT,
     price    REAL,
@@ -72,11 +65,9 @@ def connect() -> sqlite3.Connection:
 
 def init_db(conn: sqlite3.Connection):
     conn.executescript(SCHEMA)
-    # 存量数据库补列（股息率/综合分位为后加字段）
+    # 存量数据库补列（综合分位与数据来源为后加字段）
     cols = {row["name"] for row in conn.execute("PRAGMA table_info(snapshots)")}
-    for col, typ in (("dy", "REAL"), ("dy_pct", "REAL"), ("dy_band", "TEXT"),
-                     ("dy_samples", "INTEGER"), ("comp_pct", "REAL"),
-                     ("comp_band", "TEXT"),
+    for col, typ in (("comp_pct", "REAL"), ("comp_band", "TEXT"),
                      ("source", "TEXT NOT NULL DEFAULT 'prod'")):
         if col not in cols:
             conn.execute(f"ALTER TABLE snapshots ADD COLUMN {col} {typ}")
@@ -106,8 +97,6 @@ def save_snapshot(conn: sqlite3.Connection, report_date: str, records: list,
             r.get("pe_samples"),
             r.get("pb_value"), r.get("pb_percentile"), r.get("pb_band"),
             r.get("pb_samples"),
-            r.get("dy_value"), r.get("dy_percentile"), r.get("dy_band"),
-            r.get("dy_samples"),
             r.get("comp_percentile"), r.get("comp_band"),
             r.get("price"), r.get("price_percentile"), r.get("price_band"),
             r.get("change_pct"), source,
@@ -115,15 +104,13 @@ def save_snapshot(conn: sqlite3.Connection, report_date: str, records: list,
     conn.executemany(
         "INSERT INTO snapshots(date,code,name,market,category,frequency,"
         "pe,pe_pct,pe_band,pe_samples,pb,pb_pct,pb_band,pb_samples,"
-        "dy,dy_pct,dy_band,dy_samples,comp_pct,comp_band,"
-        "price,price_pct,price_band,change_pct,source) "
-        "VALUES(" + ",".join(["?"] * 25) + ") "
+        "comp_pct,comp_band,price,price_pct,price_band,change_pct,source) "
+        "VALUES(" + ",".join(["?"] * 21) + ") "
         "ON CONFLICT(date, code) DO UPDATE SET "
         "name=excluded.name, pe=excluded.pe, pe_pct=excluded.pe_pct, "
         "pe_band=excluded.pe_band, pe_samples=excluded.pe_samples, "
         "pb=excluded.pb, pb_pct=excluded.pb_pct, pb_band=excluded.pb_band, "
-        "pb_samples=excluded.pb_samples, dy=excluded.dy, dy_pct=excluded.dy_pct, "
-        "dy_band=excluded.dy_band, dy_samples=excluded.dy_samples, "
+        "pb_samples=excluded.pb_samples, "
         "comp_pct=excluded.comp_pct, comp_band=excluded.comp_band, "
         "price=excluded.price, "
         "price_pct=excluded.price_pct, price_band=excluded.price_band, "
@@ -160,26 +147,6 @@ def load_snapshots(conn: sqlite3.Connection) -> list:
     """全部历史汇总，按日期正序"""
     return [dict(r) for r in conn.execute(
         "SELECT * FROM snapshots ORDER BY date, code")]
-
-
-def import_legacy_snapshots(conn: sqlite3.Connection) -> int:
-    """把旧的 data/snapshots/*.json 快照导入 snapshots 表（一次性兼容）"""
-    if not SNAPSHOT_DIR.exists():
-        return 0
-    count = 0
-    for p in sorted(SNAPSHOT_DIR.glob("*.json")):
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        records = data.get("records") or []
-        if not records:
-            continue
-        save_snapshot(conn, data.get("date") or p.stem, records)
-        count += 1
-    if count:
-        log.info("已导入旧快照 %d 期", count)
-    return count
 
 
 def export_web_data(conn: sqlite3.Connection, out_dir: Path):

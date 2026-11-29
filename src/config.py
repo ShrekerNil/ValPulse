@@ -7,7 +7,6 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.yaml"
 DATA_DIR = ROOT / "data"
-SNAPSHOT_DIR = DATA_DIR / "snapshots"
 REPORT_DIR = ROOT / "reports"
 
 BAND_LABELS = {
@@ -22,8 +21,7 @@ BAND_LABELS = {
 def load_config(path: Path = CONFIG_PATH) -> dict:
     with open(path, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    for d in (SNAPSHOT_DIR, REPORT_DIR):
-        d.mkdir(parents=True, exist_ok=True)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
     return cfg
 
 

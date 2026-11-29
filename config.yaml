@@ -1,4 +1,4 @@
-# ValPulse 周度指数估值系统配置
+# ValPulse 每日指数估值系统配置
 
 percentile:
   window_years: 10          # 近10年分位窗口
@@ -42,7 +42,7 @@ indexes:
     name: "科创创业50"
     category: "宽基"
     source: "csi"           # 2021年发布，乐咕未收录，走中证官网PE（约5.5年历史）
-    pb_source: "factsheet"  # 中证官方 factsheet 最新市净率/股息率（无免费历史）
+    pb_source: "factsheet"  # 中证官方 factsheet 最新市净率（无免费历史）
   - code: "000932.SH"
     name: "中证主要消费"
     category: "行业"

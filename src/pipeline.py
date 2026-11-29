@@ -18,8 +18,6 @@ logging.basicConfig(level=logging.INFO,
 log = logging.getLogger("valpulse.pipeline")
 
 # 乐咕字段口径：addTtmPe/addPb 与中证官方整体法交叉验证一致（差异<5%）
-PE_KEY = "addTtmPe"
-PB_KEY = "addPb"
 
 
 def _pe_key_of(rows: list) -> str:
@@ -99,7 +97,7 @@ def fetch_all(cfg: dict) -> tuple:
                 elif pb_source == "multpl":
                     entry["pb"] = fetchers.fetch_multpl_pb()
                 elif pb_source == "factsheet":
-                    fs = fetchers.fetch_csi_factsheet_metrics(code)
+                    fs = fetchers.fetch_csi_factsheet_pb(code)
                     if fs.get("pb") and fs.get("date"):
                         entry["pb"] = [{"date": fs["date"], "pb": fs["pb"]}]
                 if entry["pb"]:
@@ -221,7 +219,6 @@ def _run() -> int:
     window = cfg.get("percentile", {}).get("window_years", 10)
     conn = db.connect()
     db.init_db(conn)
-    imported = db.import_legacy_snapshots(conn)
 
     today = date.today()
     report_date = today.isoformat()
@@ -229,9 +226,8 @@ def _run() -> int:
     source = "prod" if os.environ.get("GITHUB_ACTIONS") == "true" else "test"
     log.info("数据来源标记：%s", source)
 
-    log.info("开始抓取数据（历史快照导入 %d 期）", imported)
+    log.info("开始抓取数据")
     raw, failed = fetch_all(cfg)
-
 
     tx_map = {}
     for item in all_indexes(cfg):
@@ -287,8 +283,7 @@ def _run() -> int:
     port_temp = portfolio_temperature(holdings)
     mkt_temp = market_temperature(records, cfg.get("broad_indexes", []))
     default_view = source  # 下拉框默认=运行环境：本地=test，远程=prod
-    render_dashboard(REPORT_DIR, report_date, holdings,
-                     cfg.get("broad_indexes", []), window, default_view)
+    render_dashboard(REPORT_DIR, report_date, holdings, window, default_view)
     log.info("看板已生成: %s", REPORT_DIR / "index.html")
 
     title = f"ValPulse 估值日报 {report_date}"

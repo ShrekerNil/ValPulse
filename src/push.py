@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""周报推送：QQ 邮箱 SMTP（HTML 邮件）
+"""日报推送：QQ 邮箱 SMTP（HTML 邮件）
 
 环境变量：
   MAIL_USER  发件 QQ 邮箱地址（如 12345@qq.com）
