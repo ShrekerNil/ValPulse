@@ -73,15 +73,17 @@ def build_summary(records: list, holdings: list, port_temp: dict,
     # 我的持仓（按场内/场外分组展示，场内可带盯盘提示）
     h_rows = []
     last_group = None
+    row_i = 0  # 持仓数据行计数（用于隔行底色）
     for h in holdings:
         g = h.get("group") or "持仓"
         if g != last_group:
             if h_rows:  # 非首组前加空行分隔
                 h_rows.append('<tr><td colspan="4" style="padding:0"></td></tr>')
             h_rows.append(
-                f'<tr style="background:#0d1115"><td colspan="4" '
-                f'style="color:#00d4aa;font-weight:800;letter-spacing:2px">{g}</td></tr>')
+                f'<tr style="background:#152433"><td colspan="4" '
+                f'style="text-align:center;color:#00d4aa;font-weight:800;font-size:16px;letter-spacing:3px;padding:10px 6px">{g}</td></tr>')
             last_group = g
+            row_i = 0  # 每个分组内重新交替底色
         r = h["record"]
         if h.get("is_gold"):
             val = f"金价 {_fmt(r.get('price'))} 元/克 · 价格分位 {_pct(r.get('price_percentile'))}"
@@ -100,8 +102,10 @@ def build_summary(records: list, holdings: list, port_temp: dict,
         etf_price = h.get("etf_price")
         netval_html = (f'<br><span style="color:#00d4aa;font-weight:700;font-size:12px">'
                        f'净值 {_fmt(etf_price)}</span>') if etf_price is not None else ""
+        h_stripe = "#0d1115" if row_i % 2 == 0 else "#111a24"
+        row_i += 1
         h_rows.append(
-            "<tr>"
+            f'<tr style="background:{h_stripe}">'
             f"<td>{h['fund']}{' (' + h.get('fund_code','') + ')' if h.get('fund_code') else ''}<br><span style='color:#8899aa;font-size:12px;font-family:'JetBrains Mono',monospace;'>"
                         f"跟踪：{r['name']}{' (' + h.get('index_code','') + ')' if h.get('index_code') else ''}</span>{netval_html}{watch_html}</td>"
             f"<td>{val}</td>"
