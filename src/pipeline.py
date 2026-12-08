@@ -73,8 +73,6 @@ def fetch_all(cfg: dict) -> tuple:
                     log.info("%s 走中证官网 PE 主源（%d 行）", code, len(entry["pe"]))
             elif market == "cn":
                 entry["pe"] = lg.fetch_pe(code)
-                if not item.get("pb_source"):
-                    entry["pb"] = lg.fetch_pb(code)
                 if not entry["pe"]:
                     csi = fetchers.fetch_csi_pe(code, window)
                     if csi:
@@ -88,20 +86,20 @@ def fetch_all(cfg: dict) -> tuple:
             elif source == "legulegu_hsi":
                 entry["pe"] = lg.fetch_hsi_pe(code)
                 entry["frequency"] = "monthly"
-            # 免费 PB 补充源：蛋卷（周频历史）、multpl（标普季度历史）、
-            # 中证 factsheet（仅最新一期快照，无历史）
-            pb_source = item.get("pb_source")
-            if pb_source and market != "gold":
-                if pb_source == "danjuan":
-                    entry["pb"] = fetchers.fetch_danjuan_pb(code)
-                elif pb_source == "multpl":
-                    entry["pb"] = fetchers.fetch_multpl_pb()
-                elif pb_source == "factsheet":
-                    fs = fetchers.fetch_csi_factsheet_pb(code)
-                    if fs.get("pb") and fs.get("date"):
-                        entry["pb"] = [{"date": fs["date"], "pb": fs["pb"]}]
-                if entry["pb"]:
-                    log.info("%s PB 走 %s（%d 行）", code, pb_source, len(entry["pb"]))
+            # PB：主源优先，失败自动兜底（蛋卷 → factsheet → 乐咕），
+            # 海外 runner 网络波动时尽量拿到数据
+            if market != "gold":
+                pb_rows, pb_used = fetchers.fetch_pb(
+                    code, market, item.get("pb_source"), lg)
+                entry["pb"] = pb_rows
+                entry["pb_source_used"] = pb_used
+                if pb_rows:
+                    configured = item.get("pb_source") or "legulegu"
+                    if pb_used != configured:
+                        log.warning("%s PB 主源 %s 无数据，已兜底到 %s（%d 行）",
+                                    code, configured, pb_used, len(pb_rows))
+                    else:
+                        log.info("%s PB 走 %s（%d 行）", code, pb_used, len(pb_rows))
         except Exception as e:  # 单个标的失败不影响整体
             log.exception("%s 抓取异常: %s", code, e)
         if not entry["pe"] and not entry["pb"] and not entry.get("price_series"):

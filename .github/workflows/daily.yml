@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60    # 乐咕限速抓取约需 10-20 分钟，留足余量
+    timeout-minutes: 90    # 乐咕限速 + factsheet 重试兜底，留足余量
     steps:
       - uses: actions/checkout@v4
 
@@ -50,10 +50,16 @@ jobs:
           git add data/valuation.db
           if git diff --staged --quiet; then
             echo "数据库无变化"
-          elif git commit -m "chore: 估值数据库 $(date -u +%F)" && git push; then
-            echo "数据库已回推"
           else
-            echo "::warning::数据库回推失败，下周环比可能缺失，不影响报告与部署"
+            git commit -m "chore: 估值数据库 $(date -u +%F)" || echo "提交失败，跳过"
+            # 远程可能已有 bot 自动提交，先 rebase 合入再推，避免非快进被拒；
+            # db 为二进制快照，冲突时取本次运行结果（-X ours）
+            git pull --rebase -X ours origin main || echo "rebase 未完成，继续尝试推送"
+            if git push; then
+              echo "数据库已回推"
+            else
+              echo "::warning::数据库回推失败，下周环比可能缺失，不影响报告与部署"
+            fi
           fi
 
       - name: 部署到 GitHub Pages

@@ -383,8 +383,9 @@ def fetch_danjuan_pb(index_code: str, day: str = "all") -> list:
 def fetch_csi_factsheet_pb(index_code: str) -> dict:
     """中证官方 factsheet PDF 的最新市净率快照：{date, pb}。
 
-    仅最新一期，无历史归档；作为 A500/半导体等无免费历史源时的现值补充，
+    仅最新一期，无历史归档；作为无免费历史源时的现值补充，
     pipeline 会因样本不足标注"数据不足"。
+    海外 runner 访问 oss-ch.csindex.com.cn 易超时，故加 3 次重试退避。
     """
     code = index_code.split(".")[0]
     url = ("https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/"
@@ -394,31 +395,69 @@ def fetch_csi_factsheet_pb(index_code: str) -> dict:
     except ImportError:
         log.warning("未安装 pypdf，跳过中证 factsheet（%s）", code)
         return {}
-    try:
-        r = requests.get(url, headers=BASE_HEADERS, timeout=40)
-        if r.status_code != 200 or b"%PDF" not in r.content[:16]:
-            log.warning("中证 factsheet 不可用 %s（HTTP %s）", code, r.status_code)
-            return {}
-        reader = PdfReader(io.BytesIO(r.content))
-        text = "\n".join(p.extract_text(extraction_mode="layout") or ""
-                         for p in reader.pages)
-        out = {}
-        m_pb = re.search(r"市净率\s+([0-9]+(?:\.[0-9]+)?)", text)
-        if m_pb:
-            out["pb"] = float(m_pb.group(1))
-        dates = re.findall(r"(\d{4})年(\d{1,2})月(\d{1,2})日", text)
-        if dates:
-            y, mo, d = max(dates, key=lambda x: (int(x[0]), int(x[1]), int(x[2])))
-            out["date"] = f"{y}-{int(mo):02d}-{int(d):02d}"
-        if not out.get("pb"):
-            log.warning("中证 factsheet 未找到市净率 %s", code)
-        else:
-            log.info("中证 factsheet %s PB=%s（%s）", code,
-                     out["pb"], out.get("date", "日期不明"))
-        return out
-    except (requests.RequestException, ValueError) as e:
-        log.warning("中证 factsheet 解析失败 %s: %s", code, e)
-        return {}
+    last_err = None
+    for attempt in range(3):
+        try:
+            r = requests.get(url, headers=BASE_HEADERS, timeout=60)
+            if r.status_code != 200 or b"%PDF" not in r.content[:16]:
+                last_err = f"HTTP {r.status_code}"
+                log.warning("中证 factsheet 不可用 %s（HTTP %s，第%d次）",
+                            code, r.status_code, attempt + 1)
+                time.sleep(3 * (attempt + 1))
+                continue
+            reader = PdfReader(io.BytesIO(r.content))
+            text = "\n".join(p.extract_text(extraction_mode="layout") or ""
+                             for p in reader.pages)
+            out = {}
+            m_pb = re.search(r"市净率\s+([0-9]+(?:\.[0-9]+)?)", text)
+            if m_pb:
+                out["pb"] = float(m_pb.group(1))
+            dates = re.findall(r"(\d{4})年(\d{1,2})月(\d{1,2})日", text)
+            if dates:
+                y, mo, d = max(dates, key=lambda x: (int(x[0]), int(x[1]), int(x[2])))
+                out["date"] = f"{y}-{int(mo):02d}-{int(d):02d}"
+            if not out.get("pb"):
+                log.warning("中证 factsheet 未找到市净率 %s", code)
+            else:
+                log.info("中证 factsheet %s PB=%s（%s）", code,
+                         out["pb"], out.get("date", "日期不明"))
+            return out
+        except (requests.RequestException, ValueError) as e:
+            last_err = str(e)
+            log.warning("中证 factsheet 请求/解析失败 %s: %s（第%d次）",
+                        code, e, attempt + 1)
+            time.sleep(3 * (attempt + 1))
+    log.warning("中证 factsheet %s 最终失败: %s", code, last_err)
+    return {}
+
+
+def _fetch_pb_one(source: str, index_code: str, market: str, lg) -> list:
+    """按单一源抓 PB，返回 rows（空列表表示该源无数据）"""
+    if source == "danjuan":
+        return fetch_danjuan_pb(index_code) or []
+    if source == "factsheet":
+        fs = fetch_csi_factsheet_pb(index_code)
+        if fs.get("pb") and fs.get("date"):
+            return [{"date": fs["date"], "pb": fs["pb"]}]
+        return []
+    if source == "multpl":
+        return fetch_multpl_pb() or []
+    if source == "legulegu" and lg is not None and market == "cn":
+        return lg.fetch_pb(index_code) or []
+    return []
+
+
+def fetch_pb(index_code: str, market: str, primary, lg) -> tuple:
+    """抓 PB：主源优先，失败自动兜底（蛋卷 → factsheet → 乐咕），
+    返回 (rows, used_source)。海外网络波动时尽量拿到数据。"""
+    main = primary or "legulegu"
+    candidates = [main] + [s for s in ("danjuan", "factsheet", "legulegu")
+                           if s != main]
+    for s in candidates:
+        rows = _fetch_pb_one(s, index_code, market, lg)
+        if rows:
+            return rows, s
+    return [], None
 
 
 def _num(s):

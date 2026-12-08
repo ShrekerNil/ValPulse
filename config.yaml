@@ -89,7 +89,7 @@ indexes:
     name: "煤炭"
     category: "行业"
     source: "csi"
-    pb_source: "factsheet"
+    pb_source: "danjuan"    # 蛋卷有 10 年周频 PB，远程稳定；factsheet 海外易超时
   - code: "000948.CSI"
     name: "房地产"
     category: "行业"
@@ -104,7 +104,7 @@ indexes:
     name: "传媒"
     category: "行业"
     source: "csi"
-    pb_source: "factsheet"
+    pb_source: "danjuan"    # 蛋卷有 10 年周频 PB，远程稳定；factsheet 海外易超时
   - code: "931160.CSI"
     name: "通信设备"
     category: "行业"
