@@ -9,6 +9,7 @@
 """
 import logging
 import os
+import re
 import smtplib
 from email.header import Header
 from email.mime.text import MIMEText
@@ -53,6 +54,17 @@ def _fmt(v, d=2):
 
 def _pct(v):
     return f"{v:.0f}%" if isinstance(v, (int, float)) else "-"
+
+
+def _center_cell(m) -> str:
+    """给 th/td 统一加 text-align:center：邮件端 th 默认居中、td 默认左对齐，
+    不齐会导致表头与数据错位。已带 style 的在原样式前追加，否则新增 style。"""
+    whole = m.group(0)
+    if "text-align" in whole:
+        return whole
+    if 'style="' in whole:
+        return whole.replace('style="', 'style="text-align:center;', 1)
+    return whole[:-1] + ' style="text-align:center">'
 
 
 def build_summary(records: list, holdings: list, port_temp: dict,
@@ -179,7 +191,7 @@ def build_summary(records: list, holdings: list, port_temp: dict,
         '<tr style="background:#0d1115;color:#e8f8ff;font-weight:700;">'
         '<th>指数</th><th>PE</th><th>PE分位</th>'
         '<th>PB</th><th>PB分位</th><th>综合</th><th>日涨跌</th></tr>')
-    return (
+    html = (
         '<html><body style="font-family:"JetBrains Mono","Noto Sans CJK SC",sans-serif;font-size:14px;color:#e6f0fa;background:#060b14;line-height:1.6;padding:24px;background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);background-size:40px 40px;">'
         '<h3 style="font-size:20px;font-weight:700;color:#00d4aa;text-align:center;letter-spacing:4px;border-bottom:2px solid #1a2f3d;padding-bottom:8px;margin:20px 0 10px;">我的持仓</h3>'
         + port_html
@@ -203,6 +215,8 @@ def build_summary(records: list, holdings: list, port_temp: dict,
           "定投信号为规则化提示，不构成投资建议</p>"
         '</body></html>'
     )
+    # 表头与数据统一居中，避免标题居中而数据左/右对齐导致错位
+    return re.sub(r'<t[hd]\b[^>]*>', _center_cell, html)
 
 
 def push_summary(title: str, content: str) -> bool:
