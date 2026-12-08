@@ -2,7 +2,7 @@ name: daily-valuation
 
 on:
   schedule:
-    - cron: "17 12 * * *"  # 每天 12:17 UTC = 北京时间 20:17，避开整点调度高峰
+    - cron: "30 15 * * *"  # 每天 15:30 UTC = 北京时间 23:30，尽量当天最后时段触发
   workflow_dispatch:       # 允许在 Actions 页面手动触发
 
 permissions:
