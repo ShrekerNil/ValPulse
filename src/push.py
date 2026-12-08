@@ -113,9 +113,22 @@ def build_summary(records: list, holdings: list, port_temp: dict,
         if mkt_temp.get("temperature") is not None else
         '<p style="color:#999">宽基数据不足</p>')
 
-    # 全部指数简表
+    # 全部指数简表：按 PE 分位升序、再 PB 分位升序排序（低估在前）；
+    # 数据不足（分位为 None）与黄金（无 PE/PB）统一排末尾
+    _INF = float("inf")
+
+    def _idx_sort_key(r):
+        if r.get("market") == "gold":
+            return (1, _INF, _INF)
+        pe = r.get("pe_percentile")
+        pb = r.get("pb_percentile")
+        return (0,
+                pe if pe is not None else _INF,
+                pb if pb is not None else _INF)
+
+    sorted_records = sorted(records, key=_idx_sort_key)
     rows = []
-    for idx, r in enumerate(records):
+    for idx, r in enumerate(sorted_records):
         stripe = "#0d1115" if idx % 2 == 0 else "#111a24"
         if r.get("market") == "gold":
             rows.append(
