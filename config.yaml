@@ -129,7 +129,7 @@ indexes:
     name: "电子"
     category: "行业"
     source: "csi"
-    pb_source: "factsheet"
+    pb_source: "danjuan"    # 蛋卷 CSI930652 有 10 年周频 PB，远程稳定；factsheet 海外易超时
   - code: "000922.CSI"
     name: "中证红利"
     category: "策略"

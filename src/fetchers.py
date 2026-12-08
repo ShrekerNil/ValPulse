@@ -336,8 +336,10 @@ def fetch_multpl_pb() -> list:
 
 
 def danjuan_symbol(index_code: str) -> str:
-    """指数代码转蛋卷代码：000300.SH -> SH000300，399975.SZ -> SZ399975，
-    000827.CSI -> SH000827（中证系列按其挂牌交易所补前缀），HSTECH -> HKHSTECH"""
+    """指数代码转蛋卷代码：000300.SH -> SH000300，399975.SZ -> SZ399975。
+    中证 .CSI 系列按蛋卷实际编码：H开头 -> CSIH（H30184->CSIH30184）、
+    399开头 -> SZ、000开头 -> SH、其余数字(930/931等) -> CSI（930652->CSI930652）。
+    HSTECH -> HKHSTECH"""
     if index_code == "HSTECH":
         return "HKHSTECH"
     if "." not in index_code:
@@ -346,10 +348,14 @@ def danjuan_symbol(index_code: str) -> str:
     if suffix in ("SH", "SZ"):
         return suffix + code
     if suffix == "CSI":
+        if code.startswith("H"):
+            return "CSI" + code  # H30184 -> CSIH30184（CSI + 原代码，原代码已含 H）
         if code.startswith("399"):
             return "SZ" + code
-        if code[:1].isdigit() or code.startswith("H"):
+        if code.startswith("000"):
             return "SH" + code
+        if code[:1].isdigit():
+            return "CSI" + code
     return ""
 
 
