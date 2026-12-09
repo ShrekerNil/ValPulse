@@ -1,9 +1,9 @@
 name: daily-valuation
 
 on:
-  schedule:
-    - cron: "30 15 * * *"  # 每天 15:30 UTC = 北京时间 23:30，尽量当天最后时段触发
-  workflow_dispatch:       # 允许在 Actions 页面手动触发
+  # GitHub 原生 schedule 排队延迟严重（实测延迟 8~27 小时，且会整天漏跑），
+  # 已改由外部定时器（cron-job.org）每天北京时间 23:30 调用 workflow_dispatch 触发。
+  workflow_dispatch:       # 允许在 Actions 页面手动触发 / 外部定时器触发
 
 permissions:
   contents: write          # 允许推送快照回 main 及部署 Pages
