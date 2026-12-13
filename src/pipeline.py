@@ -224,6 +224,13 @@ def save_series_to_db(conn, raw: dict):
                             if r.get("price") is not None])
 
 
+def _data_source() -> str:
+    """数据来源标记：GitHub Actions 运行=正式(prod)，本地运行=测试(test)；
+    其他 CI（如 Gitee Go）可用 VALPULSE_SOURCE=prod 显式标记为正式"""
+    return os.environ.get("VALPULSE_SOURCE") or (
+        "prod" if os.environ.get("GITHUB_ACTIONS") == "true" else "test")
+
+
 def _run() -> int:
     cfg = load_config()
     window = cfg.get("percentile", {}).get("window_years", 10)
@@ -232,10 +239,7 @@ def _run() -> int:
 
     today = date.today()
     report_date = today.isoformat()
-    # 数据来源标记：GitHub Actions 运行=正式(prod)，本地运行=测试(test)；
-    # 其他 CI（如 Gitee Go）可用 VALPULSE_SOURCE=prod 显式标记为正式
-    source = os.environ.get("VALPULSE_SOURCE") or (
-        "prod" if os.environ.get("GITHUB_ACTIONS") == "true" else "test")
+    source = _data_source()
     log.info("数据来源标记：%s", source)
 
     log.info("开始抓取数据")
@@ -323,6 +327,30 @@ def _run() -> int:
     return 0
 
 
+def render_only() -> int:
+    """仅渲染：不抓取、不推送，用库内现有数据导出前端 JSON 并生成看板。
+
+    供「取数在别处完成、本机只负责渲染」的环境使用（如 GitHub render-deploy
+    流水线拉取 Gitee Go 回推的数据库后渲染部署 Pages）。
+    """
+    cfg = load_config()
+    window = cfg.get("percentile", {}).get("window_years", 10)
+    conn = db.connect()
+    db.init_db(conn)
+    db.export_web_data(conn, REPORT_DIR)
+
+    snaps = db.load_snapshots(conn)
+    dates = {s["date"] for s in snaps}
+    latest = max(dates) if dates else date.today().isoformat()
+    # 持仓卡片只需 code/name/market 等元信息，直接用最新一期快照充当记录
+    by_code = {s["code"]: s for s in snaps if s["date"] == latest}
+    holdings = holdings_of(cfg, by_code)
+    render_dashboard(REPORT_DIR, latest, holdings, window, _data_source())
+    log.info("渲染完成：%d 期快照，最新 %s，持仓 %d 只",
+             len(dates), latest, len(holdings))
+    return 0
+
+
 def run() -> int:
     """入口：整体失败时发告警邮件（Actions 环境附运行日志链接）"""
     try:
@@ -340,4 +368,6 @@ def run() -> int:
 
 
 if __name__ == "__main__":
+    if "--render-only" in sys.argv:
+        sys.exit(render_only())
     sys.exit(run())
