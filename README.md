@@ -5,29 +5,29 @@
 ## 当前状态（2026-12-13）
 
 - **双远程共存**：GitHub `git@github.com:ShrekerNil/ValPulse.git`（`origin`）+ Gitee `git@gitee.com:QLProjects/ValPulse.git`（`gitee`），两边 `main` 保持一致，改代码后两个都要推。
-- **GitHub 原生 cron 已停用**：`schedule` 的 UTC cron 实测会排队延迟数小时（曾把 23:30 的任务拖到次日 9:31 才发邮件）。目前由 **cron-job.org**（免费、支持自定义 Header/POST body）每天 23:30（Asia/Shanghai）调用 `workflow_dispatch` 触发 GitHub 运行。
-- **正在迁移到 Gitee Go（国内构建机）**：原因是 GitHub 海外 runner 拉国内数据不稳定（东财按 IP 拦截、中证 factsheet 频繁超时）。2026-12-13 冒烟实测 **6/6 通过**：Python 3.11.9，中证 PE 8.1s、乐咕 PE/PB 各 <1s、蛋卷 PB 0.3s、factsheet PDF 0.4s、腾讯行情 0.2s；整次任务约 2.5 分钟（其中 2 分钟是装依赖）。
-- **Gitee Go 免费额度够用**：1000 核分/月；按 1C2G、单次 3~10 分钟、每月 22 个工作日估算月耗约 70~220 核分，余量充足。流水线配置在仓库 `.workflow/` 目录，改配置可直接改文件推送。
+- **架构已切换为「Gitee 取数 + GitHub 渲染」**（2026-12-13）：Gitee Go（国内构建机）负责抓取、入库、邮件、数据库回推；GitHub 只保留 `render-deploy` 流水线，从 Gitee 拉取 `data/valuation.db` 后用 `python -m src.pipeline --render-only` 渲染并部署 Pages（渲染只读 db + 代码，不抓数据，海外网络无影响）。旧 GitHub 抓取链路（daily.yml）触发已停用，cron-job.org 触发任务可删除。
+- **估值数据库已清空重建**（2026-12-13）：旧库大量空数据，弃用；自本日起由 Gitee Go 重新积累，各指数分位历史起点 = 新库首次运行日。
+- **GitHub 原生 cron 的教训**：`schedule` 的 UTC cron 实测会排队延迟数小时，已弃用；Gitee Go 定时启用后同样需先实测准点率再依赖。
+- **Gitee Go 冒烟实测 6/6 通过**：Python 3.11.9，中证 PE 8.1s、乐咕 PE/PB 各 <1s、蛋卷 PB 0.3s、factsheet PDF 0.4s、腾讯行情 0.2s；整次任务约 2.5 分钟（其中 2 分钟是装依赖）。免费额度 1000 核分/月，估算月耗 70~220 核分，余量充足。流水线配置在仓库 `.workflow/` 目录。
 - **中证 PE 接口已加固**：加 `Referer` + JSON 请求头、超时 60s、失败重试 3 次（Gitee 构建机上不加 Referer 会读超时）。
-- **正式/测试标记**：`source` 仍为 `prod`/`test`；GitHub Actions 自动 `prod`，其他 CI（如 Gitee Go）通过 `VALPULSE_SOURCE=prod` 显式标记。
+- **正式/测试标记**：`source` 仍为 `prod`/`test`；Gitee Go 通过 `VALPULSE_SOURCE=prod` 显式标记，GitHub 渲染流水线在 Actions 环境自动标 `prod`。
 
 ## 待办事项
 
 | 优先级 | 事项 | 状态 |
 | --- | --- | --- |
-| 高 | Gitee 正式日报试跑：配 `MAIL_USER`/`MAIL_PASS`/`MAIL_TO` 加密变量，验证邮件发送与 `data/valuation.db` 回推 | 进行中 |
-| 高 | 看板发布链路：数据改在 Gitee 跑后，GitHub Pages 如何拿到最新数据（候选：GitHub 侧拉取 Gitee 的 db 再渲染部署 / 迁 Gitee Pages） | 待办 |
-| 高 | Gitee Go 配工作日 23:30 定时触发（cron 用 UTC，且其星期编号周日=1，需实测），稳定后停掉 cron-job.org → GitHub 的旧链路 | 待办 |
+| 高 | Gitee 正式日报试跑：网页「流水线级变量」配置 `MAIL_USER`/`MAIL_PASS`/`MAIL_TO`（勾选加密），手动触发验证邮件发送与 `data/valuation.db` 回推 | 进行中 |
+| 高 | 验证 render-deploy：Gitee 日报跑完后手动触发 GitHub 渲染流水线，确认 Pages 看板更新 | 进行中 |
+| 高 | Gitee Go 配工作日 23:30 定时触发（cron 用 UTC，且其星期编号周日=1，需实测）；稳定后启用 render-deploy 的 schedule | 待办 |
 | 高 | 合并 EtfFund（`D:\Repos\QLProjects\EtfFund`，Gitee `591ae73`）：迁移 ETF 观察池配置、指标计算、排名提醒、HTML 报告与 17 项测试，详见 `HANDOFF-etffund.md` | 待办 |
 | 高 | ETF 数据独立建表（`etf_meta`/`etf_daily` 或独立 `data/etf.db`），**不写入指数估值 `series` 表** | 待办 |
 | 中 | 看板增加「ETF 监控」区块、邮件增加持仓 ETF 摘要与触发提醒；ETF 持仓与指数代码打通（512660→399967 等） | 待办 |
-| 中 | 全量测试与本地日报验证后再切换到 Gitee 定时 | 待办 |
 | 低 | 国内网络下评估降低乐咕 8 秒请求间隔，进一步缩短单次时长 | 待办 |
 
 ## 功能
 
 - **覆盖范围**：A 股宽基/行业/策略指数 29 个（含中证A500、证券公司、科创创业50 等）+ 恒生科技 + 黄金
-- **数据存储**：SQLite 单库双源（`source` 区分 `prod` 正式 / `test` 测试），全历史留存，每日由 Actions 自动回推，支持日环比与长期回溯
+- **数据存储**：SQLite 单库双源（`source` 区分 `prod` 正式 / `test` 测试），全历史留存，每日由 Gitee Go 自动回推，支持日环比与长期回溯
 - **分位计算**：近 10 年窗口历史分位，剔除亏损期（PE 为负）样本
 - **四级分级**：<20% 低估 / 20-70% 合理 / 70-90% 偏高 / >90% 高估
 - **我的持仓**：按定投视角展示持仓基金对应指数的估值卡片（指标双列排版、迷你走势图、鼠标与触摸通用的悬浮提示）、组合冷热温度，附定投信号建议（低估加大/合理正常/偏高减少/高估止盈）
@@ -60,6 +60,8 @@
 
 `python -m src.pipeline` 每日执行一次，流程为：抓取 → SQLite 入库 → 分位计算 → 快照导出 → 看板渲染 → 邮件推送。
 
+另有 `python -m src.pipeline --render-only`：不抓取、不推送，直接用库内现有数据导出前端 JSON 并渲染看板——GitHub 的 render-deploy 流水线（拉取 Gitee 回推的数据库后渲染部署 Pages）即使用此模式。
+
 ### 1. 抓取与来源分发
 
 每个标的由 `config.yaml` 的 `code` / `source` / `pb_source` 决定抓取路径：
@@ -82,7 +84,7 @@
 
 - `series` 表：按 `(code, date, metric)` 保存 `pe` / `pb` / `price` 全历史序列，重复运行只更新同一天的值。
 - `snapshots` 表：保存每期算好的当前值、分位、分级、样本数、综合分位与日涨跌，供看板按日期回看。
-- 单库双源：两张表都带 `source` 字段，GitHub Actions 写 `prod`（正式）、本地运行写 `test`（测试），互不覆盖；看板顶部可切换。
+- 单库双源：两张表都带 `source` 字段，Gitee Go 写 `prod`（正式）、本地运行写 `test`（测试），互不覆盖；看板顶部可切换。
 - 日期统一归一化为 `YYYY-MM-DD`，避免 ECharts 时间轴解析失败。
 
 ### 3. 分位计算
@@ -110,7 +112,7 @@
 - **分位基准不完全统一**：各指数历史起点不同（A500 约 2.3 年、科创创业50 约 5.6 年、通信设备约 7.8 年、恒生科技约 5.4 年，乐咕系约 10 年），频率也不同（乐咕月频、中证日频、蛋卷周频）。分位是「该指数在自身数据源历史中的位置」，不是跨指数统一尺子，横向比较仅供参考。
 - 每次分位只用**当次抓取的同一源序列**计算，不把不同源的数值拼接；但库里可能残留早期 factsheet 的 PB 点（如煤炭 2026-10-30 的 1.78 夹在蛋卷周频 1.85 附近），会让看板走势图出现小台阶，不影响分位数值。
 
-## 部署（GitHub Actions + Pages 为主，正在迁移 Gitee Go）
+## 部署（Gitee Go 取数 + GitHub Pages 展示）
 
 ### 远程仓库
 
@@ -139,6 +141,8 @@ git push -u origin main
 
 ### 配置 QQ 邮箱推送
 
+> 取数链路已迁至 Gitee Go：邮件变量改在 **Gitee 流水线的「流水线级变量」**里添加并勾选加密；GitHub 侧的 render-deploy 流水线不发邮件，无需配置 secrets。以下 GitHub Secrets 步骤仅在恢复 daily.yml 兜底链路时需要。
+
 1. QQ 邮箱 → 设置 → 账户 → 开启 `POP3/SMTP` 服务 → 按提示短信验证后获得 **16 位授权码**（不是登录密码）
 2. 仓库页面 → Settings → Secrets and variables → Actions → New repository secret，新建两个 secret：
 
@@ -157,18 +161,17 @@ git push -u origin main
 
 ### 定时任务（当前链路）
 
-- `.github/workflows/daily.yml` 只保留 `workflow_dispatch`，**GitHub 原生 `schedule` 已停用**（UTC cron 会排队延迟数小时）。
-- 目前由 **cron-job.org** 每天 23:30（Asia/Shanghai）向
-  `https://api.github.com/repos/ShrekerNil/ValPulse/actions/workflows/daily.yml/dispatches`
-  发 POST（Header 带 `Authorization: Bearer <fine-grained PAT，Actions: Read and write>`，body `{"ref":"main"}`）。
-- 也可在 Actions 页面点击 "Run workflow" 手动触发。
+- **取数与邮件**：Gitee Go 流水线（`.workflow/`），当前手动触发，定时配置待办（见下文 Gitee Go 小节）。
+- **渲染部署**：GitHub `render-deploy` 流水线，Gitee 日报跑完后手动触发（Actions 页面 → render-deploy → Run workflow）；schedule 待 Gitee 定时稳定后启用。
+- **旧链路已停用**（2026-12-13）：`daily.yml` 触发已置空（`on: {}`），cron-job.org 的触发任务可删除；如需 GitHub 兜底抓取，把 `on: {}` 改回 `workflow_dispatch:` 即可。
 
-### Gitee Go（国内 CI，迁移中）
+### Gitee Go（国内 CI，取数主链路）
 
 流水线配置在仓库 `.workflow/` 目录（Gitee 网页保存流水线时会自动提交该文件）。
 
 - 模板选「Python构建、部署到自有主机」后**删除部署阶段**即可，构建在 Gitee 官方云端构建机（国内网络）执行，不需要自己的服务器。
 - Python 版本选 **3.11**（代码用了 3.10+ 语法，3.9 跑不了）。
+- 触发方式：Gitee 网页 → 流水线 → 运行（当前手动）；定时触发待配置。
 - 构建命令：
 
 ```bash
@@ -213,10 +216,10 @@ src/
 tools/
   ci_smoke.py             # 数据源连通性冒烟（CI 环境验证用，不写库不发邮件）
 data/
-  valuation.db            # 估值数据库（随代码入库，每日由 CI 回推更新）
-reports/                  # 生成的看板（Pages 托管，Actions 自动部署）
-.github/workflows/        # GitHub Actions（仅 workflow_dispatch）
-.workflow/                # Gitee Go 流水线配置（国内 CI）
+  valuation.db            # 估值数据库（随代码入库，Gitee Go 每日回推）
+reports/                  # 生成的看板（Pages 托管，render-deploy 自动部署）
+.github/workflows/        # render-deploy（拉 Gitee 库渲染部署 Pages）；daily.yml 已停用
+.workflow/                # Gitee Go 流水线配置（取数+邮件+数据库回推）
 ```
 
 ## 配置持仓
@@ -248,9 +251,9 @@ holdings:
 
 ### 平时：零操作
 
-不更新代码时，系统按当前版本每天 23:30（北京时间）自动运行，你什么都不用做。
+定时触发配置完成后，系统按当前版本每天 23:30（北京时间）自动运行，你什么都不用做。当前（定时未配期间）需每天在 Gitee 网页手动运行流水线。
 
-远端 main 分支每天会多出一条 `github-actions[bot]` 的「chore: 估值数据库」提交，这是正常的数据库回推（供次日算环比），不是误操作或他人改动。你的本地仓库会因此逐渐落后于远端，只要不改代码就无影响。
+远端 main 分支每天会多出两条 bot 提交：Gitee 侧 `valpulse-bot` 的「chore: 估值数据库」（Gitee Go 回推，供次日算环比）和 GitHub 侧 render-deploy 的「chore: 同步 Gitee 估值数据库」（把 Gitee 的库同步回 GitHub main 供本地开发）。这是正常回推，不是误操作或他人改动。你的本地仓库会因此逐渐落后于远端，只要不改代码就无影响。
 
 ### 更新代码后的操作
 
@@ -267,16 +270,16 @@ git push origin main
 git push gitee main
 ```
 
-3. **推送不会自动触发流水线**，三种方式看到新版本的效果：
-   - 等今天 23:30 自动运行
-   - 立即验证（网页）：仓库 → Actions → 左侧「daily-valuation」→ **Run workflow**
-   - 立即验证（本地命令行）：用 GitHub CLI 触发（见下方「本地 gh CLI 触发流水线」）
+3. **推送不会自动触发流水线**，验证新版本效果：
+   - Gitee 网页 → 流水线 → **运行**（取数、邮件、回推 db）
+   - Gitee 跑完后，GitHub 仓库 → Actions → 左侧「render-deploy」→ **Run workflow**（渲染部署看板）
+   - 待 Gitee 定时与 render-deploy 的 schedule 启用后，推送次日自动生效
 
 4. 运行成功的标志：收到当天邮件，且 Pages 看板内容已更新。
 
 ### 本地 gh CLI 触发流水线
 
-命令行触发比网页快，标准工具是 GitHub 官方 CLI（`gh`）：
+GitHub 侧现只剩 render-deploy（渲染部署），命令行触发用 GitHub 官方 CLI（`gh`）；Gitee 流水线只能在 Gitee 网页触发：
 
 ```bash
 # 1. 安装 gh（免安装版，下载解压即可）
@@ -286,24 +289,24 @@ git push gitee main
 # 2. 首次登录（浏览器 device flow，按提示在 github.com/login/device 输入一次性代码授权）
 HTTPS_PROXY=http://127.0.0.1:10809 gh auth login --hostname github.com --git-protocol ssh --web
 
-# 3. 触发流水线（在项目目录内执行）
+# 3. 触发渲染部署（在项目目录内执行；取数流水线在 Gitee 网页触发）
 cd D:\Repos\QLProjects\ValPulse
-HTTPS_PROXY=http://127.0.0.1:10809 gh workflow run daily-valuation
+HTTPS_PROXY=http://127.0.0.1:10809 gh workflow run render-deploy
 
 # 4. 查看运行状态
-HTTPS_PROXY=http://127.0.0.1:10809 gh run list --workflow=daily-valuation --limit 3
+HTTPS_PROXY=http://127.0.0.1:10809 gh run list --workflow=render-deploy --limit 3
 ```
 
 > 关键点：
 > - `gh` 本地直连 GitHub 会被墙，必须走代理（`HTTPS_PROXY=http://127.0.0.1:10809`，端口换成你自己的代理端口）。
 > - `gh auth login` 只需做一次，凭据保存在 `~/.config/gh`，以后直接 `gh workflow run` 即可，不用再登录。
-> - 触发后约 6 分钟跑完（抓取 + 分位 + 渲染 + 部署），完成标志是收到邮件 + Pages 看板更新。
+> - 触发后约 3~5 分钟跑完（装依赖 + 拉库渲染 + 部署），完成标志是 Pages 看板更新；邮件由 Gitee 侧发送。
 
 ### 出问题怎么办
 
-- **怎么看状态**：Actions 页面 → daily-valuation → 运行记录，绿勾为成功，红叉为失败（点进去有完整日志）
+- **怎么看状态**：Gitee 网页 → 流水线 → 运行记录（取数与邮件）；GitHub Actions 页面 → render-deploy → 运行记录（看板部署），绿勾为成功，红叉为失败（点进去有完整日志）
 - **崩溃告警**：流水线整体失败时会收到一封「ValPulse 运行失败」邮件，附日志直链，点开即可定位报错；只有日报邮件没到但没有告警邮件，说明定时任务未触发，去 Actions 页面确认
-- **回滚**：`git revert <出问题的提交>` 后 push，再手动 Run workflow 一次立即生效
+- **回滚**：`git revert <出问题的提交>` 后 push（两个远程都要推），再手动触发 Gitee 流水线立即生效
 - **数据源失效**：若某次运行中多个指数显示「数据不足」（如乐咕改版、IP 被限流），看板照常生成推送，但需要人工介入排查——这是本系统唯一需要你出手的场景
 
 ## 调整指数清单
