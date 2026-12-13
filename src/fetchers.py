@@ -114,19 +114,27 @@ def fetch_csi_pe(index_code: str, window_years: int = 10) -> list:
     code = index_code.split(".")[0]
     start = date.today().replace(year=date.today().year - window_years)
     end = date.today()
-    try:
-        r = requests.get(
-            "https://www.csindex.com.cn/csindex-home/perf/index-perf",
-            params={"indexCode": code, "startDate": start.strftime("%Y%m%d"),
-                    "endDate": end.strftime("%Y%m%d")},
-            headers=BASE_HEADERS, timeout=30)
-        j = r.json()
-        rows = j.get("data") or []
-        return [{"date": x["tradeDate"], "close": x.get("close"),
-                 "pe": x.get("peg")} for x in rows if x.get("peg")]
-    except (requests.RequestException, ValueError, KeyError) as e:
-        log.warning("中证 PE 接口失败 %s: %s", index_code, e)
-        return []
+    headers = {**BASE_HEADERS, "Accept": "application/json, text/plain, */*",
+               "Referer": "https://www.csindex.com.cn/"}
+    for attempt in range(3):
+        try:
+            r = requests.get(
+                "https://www.csindex.com.cn/csindex-home/perf/index-perf",
+                params={"indexCode": code, "startDate": start.strftime("%Y%m%d"),
+                        "endDate": end.strftime("%Y%m%d")},
+                headers=headers, timeout=60)
+            j = r.json()
+            rows = j.get("data") or []
+            out = [{"date": x["tradeDate"], "close": x.get("close"),
+                    "pe": x.get("peg")} for x in rows if x.get("peg")]
+            if out:
+                return out
+            log.warning("中证 PE 返回空 %s（第 %d 次）", index_code, attempt + 1)
+        except (requests.RequestException, ValueError, KeyError) as e:
+            log.warning("中证 PE 接口失败 %s（第 %d 次）: %s", index_code, attempt + 1, e)
+        if attempt < 2:
+            time.sleep(3 * (attempt + 1))
+    return []
 
 
 def fetch_tencent(symbols: dict) -> dict:
