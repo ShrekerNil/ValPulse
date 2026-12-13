@@ -232,8 +232,10 @@ def _run() -> int:
 
     today = date.today()
     report_date = today.isoformat()
-    # 数据来源标记：GitHub Actions 运行=正式(prod)，本地运行=测试(test)
-    source = "prod" if os.environ.get("GITHUB_ACTIONS") == "true" else "test"
+    # 数据来源标记：GitHub Actions 运行=正式(prod)，本地运行=测试(test)；
+    # 其他 CI（如 Gitee Go）可用 VALPULSE_SOURCE=prod 显式标记为正式
+    source = os.environ.get("VALPULSE_SOURCE") or (
+        "prod" if os.environ.get("GITHUB_ACTIONS") == "true" else "test")
     log.info("数据来源标记：%s", source)
 
     log.info("开始抓取数据")

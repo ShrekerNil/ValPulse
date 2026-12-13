@@ -1,6 +1,6 @@
 version: "1.0"
-name: 构建、部署到自有主机
-displayName: 构建、部署到自有主机
+name: ValPulse 估值日报
+displayName: ValPulse 估值日报
 stages:
 - name: 构建
   displayName: 构建
@@ -14,7 +14,13 @@ stages:
     commands:
     - python --version
     - pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
-    - python tools/ci_smoke.py --timeout 120
+    - export VALPULSE_SOURCE=prod
+    - python -m src.pipeline
+    - git config user.name "valpulse-bot"
+    - git config user.email "bot@valpulse.local"
+    - git add data/valuation.db
+    - git commit -m "chore: 估值数据库 $(date +%F)" || echo "数据库无变化"
+    - git push origin HEAD:main
     artifacts:
     - name: BUILD_ARTIFACT
       path:
