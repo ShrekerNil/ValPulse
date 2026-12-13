@@ -2,6 +2,28 @@
 
 每日自动抓取主要指数估值数据，计算近 10 年 PE/PB 分位，生成可交互的估值看板并推送邮件。全程无人值守：数据抓取、入库、分位计算、看板渲染、部署、消息推送全部自动完成。
 
+## 当前状态（2026-12-13）
+
+- **双远程共存**：GitHub `git@github.com:ShrekerNil/ValPulse.git`（`origin`）+ Gitee `git@gitee.com:QLProjects/ValPulse.git`（`gitee`），两边 `main` 保持一致，改代码后两个都要推。
+- **GitHub 原生 cron 已停用**：`schedule` 的 UTC cron 实测会排队延迟数小时（曾把 23:30 的任务拖到次日 9:31 才发邮件）。目前由 **cron-job.org**（免费、支持自定义 Header/POST body）每天 23:30（Asia/Shanghai）调用 `workflow_dispatch` 触发 GitHub 运行。
+- **正在迁移到 Gitee Go（国内构建机）**：原因是 GitHub 海外 runner 拉国内数据不稳定（东财按 IP 拦截、中证 factsheet 频繁超时）。2026-12-13 冒烟实测 **6/6 通过**：Python 3.11.9，中证 PE 8.1s、乐咕 PE/PB 各 <1s、蛋卷 PB 0.3s、factsheet PDF 0.4s、腾讯行情 0.2s；整次任务约 2.5 分钟（其中 2 分钟是装依赖）。
+- **Gitee Go 免费额度够用**：1000 核分/月；按 1C2G、单次 3~10 分钟、每月 22 个工作日估算月耗约 70~220 核分，余量充足。流水线配置在仓库 `.workflow/` 目录，改配置可直接改文件推送。
+- **中证 PE 接口已加固**：加 `Referer` + JSON 请求头、超时 60s、失败重试 3 次（Gitee 构建机上不加 Referer 会读超时）。
+- **正式/测试标记**：`source` 仍为 `prod`/`test`；GitHub Actions 自动 `prod`，其他 CI（如 Gitee Go）通过 `VALPULSE_SOURCE=prod` 显式标记。
+
+## 待办事项
+
+| 优先级 | 事项 | 状态 |
+| --- | --- | --- |
+| 高 | Gitee 正式日报试跑：配 `MAIL_USER`/`MAIL_PASS`/`MAIL_TO` 加密变量，验证邮件发送与 `data/valuation.db` 回推 | 进行中 |
+| 高 | 看板发布链路：数据改在 Gitee 跑后，GitHub Pages 如何拿到最新数据（候选：GitHub 侧拉取 Gitee 的 db 再渲染部署 / 迁 Gitee Pages） | 待办 |
+| 高 | Gitee Go 配工作日 23:30 定时触发（cron 用 UTC，且其星期编号周日=1，需实测），稳定后停掉 cron-job.org → GitHub 的旧链路 | 待办 |
+| 高 | 合并 EtfFund（`D:\Repos\QLProjects\EtfFund`，Gitee `591ae73`）：迁移 ETF 观察池配置、指标计算、排名提醒、HTML 报告与 17 项测试，详见 `HANDOFF-etffund.md` | 待办 |
+| 高 | ETF 数据独立建表（`etf_meta`/`etf_daily` 或独立 `data/etf.db`），**不写入指数估值 `series` 表** | 待办 |
+| 中 | 看板增加「ETF 监控」区块、邮件增加持仓 ETF 摘要与触发提醒；ETF 持仓与指数代码打通（512660→399967 等） | 待办 |
+| 中 | 全量测试与本地日报验证后再切换到 Gitee 定时 | 待办 |
+| 低 | 国内网络下评估降低乐咕 8 秒请求间隔，进一步缩短单次时长 | 待办 |
+
 ## 功能
 
 - **覆盖范围**：A 股宽基/行业/策略指数 29 个（含中证A500、证券公司、科创创业50 等）+ 恒生科技 + 黄金
@@ -20,10 +42,10 @@
 
 | 数据 | 来源 | 频率 |
 | --- | --- | --- |
-| A 股指数 PE/PB 历史（约2005年至今） | 乐咕乐股 | 日频 |
+| A 股指数 PE/PB 历史（约2005年至今） | 乐咕乐股 | **月频历史 + 最新一个交易日值**（10 年窗口约 121 个样本） |
 | 乐咕未收录指数的 PE（A500、证券、军工、半导体、科创创业50 等） | 中证指数官网 `index-perf` | 日频（A500 自 2024-09） |
-| 证券公司、中证军工、环保、恒生科技 PB 历史 | 蛋卷基金（雪球） | 周频 |
-| 无免费 PB 历史的指数（A500、半导体、有色金属、汽车等 14 个） | 中证指数官方 factsheet PDF | 仅最新一期 |
+| 证券公司、中证军工、环保、恒生科技、煤炭、传媒、电子 PB 历史 | 蛋卷基金（雪球） | 周频 |
+| 无免费 PB 历史的指数（A500、半导体、有色金属、汽车等 11 个） | 中证指数官方 factsheet PDF | 仅最新一期 |
 | 指数行情/涨跌 | 腾讯行情（主）/ 中证官网收盘价（CSI 指数）/ 东方财富（兜底） | 实时或上一交易日 |
 | 恒生科技 PE 历史 | 乐咕乐股（恒生指数公司数据） | 月频 |
 | 黄金历史价格 | 东方财富（主）/ 新浪财经（兜底） | 日频 |
@@ -50,8 +72,8 @@
 | 黄金 | 无 | 无（仅价格） |
 
 `pb_source` 可选值：
-- `danjuan`：蛋卷基金 `pb_history`，周频历史，可算 10 年分位（证券公司、军工、环保、恒生科技）。
-- `factsheet`：中证官方 factsheet PDF 中的最新市净率，只有单个快照，无历史（A500、半导体等 14 个指数）。
+- `danjuan`：蛋卷基金 `pb_history`，周频历史，可算 10 年分位（证券公司、军工、环保、恒生科技、煤炭、传媒、电子）。
+- `factsheet`：中证官方 factsheet PDF 中的最新市净率，只有单个快照，无历史（A500、半导体等 11 个指数）。
 - `multpl`：multpl.com 季度 PB 表（标普500），代码保留但当前无标的启用。
 
 抓取层统一做了：乐咕 8 秒请求间隔 + CSRF 刷新 + 指数退避重试；腾讯行情批量请求；腾讯缺失的标的优先用中证官网 `index-perf` 自带的收盘价（`source: csi` 的指数），其余（如跨境指数）用东方财富 `2.H30184` 这类 secid 兜底，请求带 Referer 并重试一次；黄金以东方财富 K 线为主（三域名轮询重试）、新浪分段数据为备，全部失败时沿用库内历史价。单个标的异常只记入 `failed` 并在邮件中告警，不阻断整条流水线。
@@ -80,15 +102,32 @@
 ### 5. 已知限制
 
 - 中证A500（2024-09 发布）、恒生科技（2020-07 发布）历史不足 10 年，所谓「10 年分位」实际使用全部可得历史。
-- A500、半导体等 14 个指数只有中证 factsheet 的单点 PB 现值，PB 分位显示「—」，分级为「数据不足」，不参与综合分位。
+- A500、半导体等 11 个指数只有中证 factsheet 的单点 PB 现值，PB 分位显示「—」，分级为「数据不足」，不参与综合分位——**因此这些指数的「综合」实际等于 PE 分位**，与其他 PE+PB 等权的指数口径不同，横向排序时需注意。
 - 中证对新能源（000941）、房地产（000948）不披露市净率（factsheet 为 `--` 或数值残缺），蛋卷也无对应数据，这两个指数只有 PE 分位。
 - 蛋卷 PB 周频且口径与中证官方略有差异，适合看历史位置，不适合与官方 PB 绝对值直接对比。
 - 腾讯无行情的 CSI 指数，收盘价与日涨跌改用中证官网 `index-perf` 返回的收盘价计算，已与东财行情交叉核对一致。
 - 东方财富接口会按 IP 拦截（GitHub Actions 出口常见），代码已带 Referer 与重试；黄金三个源（东财两域名 + 新浪）全部失败时，自动沿用库内已有历史价，不再整条失败。
+- **分位基准不完全统一**：各指数历史起点不同（A500 约 2.3 年、科创创业50 约 5.6 年、通信设备约 7.8 年、恒生科技约 5.4 年，乐咕系约 10 年），频率也不同（乐咕月频、中证日频、蛋卷周频）。分位是「该指数在自身数据源历史中的位置」，不是跨指数统一尺子，横向比较仅供参考。
+- 每次分位只用**当次抓取的同一源序列**计算，不把不同源的数值拼接；但库里可能残留早期 factsheet 的 PB 点（如煤炭 2026-10-30 的 1.78 夹在蛋卷周频 1.85 附近），会让看板走势图出现小台阶，不影响分位数值。
 
-## 部署（GitHub Actions + Pages，全免费）
+## 部署（GitHub Actions + Pages 为主，正在迁移 Gitee Go）
 
-### 创建仓库并推送代码
+### 远程仓库
+
+```bash
+origin  git@github.com:ShrekerNil/ValPulse.git   # 看板 Pages 托管、历史主仓库
+gitee   git@gitee.com:QLProjects/ValPulse.git    # 国内 CI（Gitee Go），新启用
+```
+
+两个远程的 `main` 需保持一致。标准操作顺序（避免 rebase 后另一边被拒）：
+
+```bash
+git pull --rebase origin main     # 先对齐 GitHub（每天有 bot 数据库提交）
+git push origin main
+git push gitee main               # 最后推 Gitee
+```
+
+### 创建仓库并推送代码（首次）
 
 ```bash
 cd D:\Repos\QLProjects\ValPulse
@@ -116,9 +155,36 @@ git push -u origin main
 
 几分钟后访问 `https://<你的用户名>.github.io/<仓库名>/` 即可看到估值看板。国内访问慢的话本地开代理即可；邮件推送本身不受网络影响。
 
-### 定时任务
+### 定时任务（当前链路）
 
-工作流已配置每天 20:17（北京时间）自动运行。也可以在 Actions 页面点击 "Run workflow" 手动触发。
+- `.github/workflows/daily.yml` 只保留 `workflow_dispatch`，**GitHub 原生 `schedule` 已停用**（UTC cron 会排队延迟数小时）。
+- 目前由 **cron-job.org** 每天 23:30（Asia/Shanghai）向
+  `https://api.github.com/repos/ShrekerNil/ValPulse/actions/workflows/daily.yml/dispatches`
+  发 POST（Header 带 `Authorization: Bearer <fine-grained PAT，Actions: Read and write>`，body `{"ref":"main"}`）。
+- 也可在 Actions 页面点击 "Run workflow" 手动触发。
+
+### Gitee Go（国内 CI，迁移中）
+
+流水线配置在仓库 `.workflow/` 目录（Gitee 网页保存流水线时会自动提交该文件）。
+
+- 模板选「Python构建、部署到自有主机」后**删除部署阶段**即可，构建在 Gitee 官方云端构建机（国内网络）执行，不需要自己的服务器。
+- Python 版本选 **3.11**（代码用了 3.10+ 语法，3.9 跑不了）。
+- 构建命令：
+
+```bash
+python --version
+pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+export VALPULSE_SOURCE=prod
+python -m src.pipeline
+git config user.name "valpulse-bot"
+git config user.email "bot@valpulse.local"
+git add data/valuation.db
+git commit -m "chore: 估值数据库 $(date +%F)" || echo "数据库无变化"
+git push origin HEAD:main
+```
+
+- 邮件变量在「流水线级变量」里添加并勾选加密：`MAIL_USER`、`MAIL_PASS`、`MAIL_TO`。
+- 只验证数据源连通性时，把 `python -m src.pipeline` 换成 `python tools/ci_smoke.py --timeout 120`（该脚本只拉取统计，不写库、不发邮件）。
 
 ## 本地运行
 
@@ -144,10 +210,13 @@ src/
   report.py               # 单页交互看板（ECharts）
   push.py                 # QQ 邮箱 SMTP 推送
   pipeline.py             # 主流程
+tools/
+  ci_smoke.py             # 数据源连通性冒烟（CI 环境验证用，不写库不发邮件）
 data/
-  valuation.db            # 估值数据库（随代码入库，每日由 Actions 回推更新）
+  valuation.db            # 估值数据库（随代码入库，每日由 CI 回推更新）
 reports/                  # 生成的看板（Pages 托管，Actions 自动部署）
-.github/workflows/        # GitHub Actions 定时任务
+.github/workflows/        # GitHub Actions（仅 workflow_dispatch）
+.workflow/                # Gitee Go 流水线配置（国内 CI）
 ```
 
 ## 配置持仓
@@ -179,7 +248,7 @@ holdings:
 
 ### 平时：零操作
 
-不更新代码时，系统按当前版本每天 20:17 自动运行，你什么都不用做。
+不更新代码时，系统按当前版本每天 23:30（北京时间）自动运行，你什么都不用做。
 
 远端 main 分支每天会多出一条 `github-actions[bot]` 的「chore: 估值数据库」提交，这是正常的数据库回推（供次日算环比），不是误操作或他人改动。你的本地仓库会因此逐渐落后于远端，只要不改代码就无影响。
 
@@ -191,14 +260,15 @@ holdings:
 # 1. 先拉取远端（远端每天有 bot 数据库提交，不拉就推会被拒绝）
 git pull --rebase origin main
 
-# 2. 修改代码，提交推送
+# 2. 修改代码，提交推送（两个远程都要推）
 git add .
 git commit -m "描述你的改动"
 git push origin main
+git push gitee main
 ```
 
 3. **推送不会自动触发流水线**，三种方式看到新版本的效果：
-   - 等今天 20:17 自动运行
+   - 等今天 23:30 自动运行
    - 立即验证（网页）：仓库 → Actions → 左侧「daily-valuation」→ **Run workflow**
    - 立即验证（本地命令行）：用 GitHub CLI 触发（见下方「本地 gh CLI 触发流水线」）
 
