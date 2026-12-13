@@ -1,9 +1,10 @@
 name: daily-valuation
 
-on:
-  # GitHub 原生 schedule 排队延迟严重（实测延迟 8~27 小时，且会整天漏跑），
-  # 已改由外部定时器（cron-job.org）每天北京时间 23:30 调用 workflow_dispatch 触发。
-  workflow_dispatch:       # 允许在 Actions 页面手动触发 / 外部定时器触发
+# 已停用（2026-12-13）：抓取链路整体迁移至 Gitee Go（见 .workflow/），
+# 海外 runner 拉国内数据源不稳定，且与 Gitee 侧双写回推会造成数据库分叉。
+# cron-job.org 上的旧触发任务请一并删除（否则每晚调用本 workflow 会失败告警）。
+# 恢复方法：把下面的 on: {} 改回 workflow_dispatch: 即可。
+on: {}
 
 permissions:
   contents: write          # 允许推送快照回 main 及部署 Pages

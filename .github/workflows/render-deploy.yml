@@ -1,0 +1,67 @@
+name: render-deploy
+
+# 渲染部署链路（2026-12-13 起）：取数已迁移 Gitee Go（.workflow/），
+# 本流水线只负责「拉取 Gitee 数据库 -> 渲染 -> 部署 Pages」。
+# 渲染不需要抓取（只读 db + 代码），海外 runner 无网络障碍。
+# Gitee 日报跑完后手动触发；待 Gitee 定时稳定后再启用 schedule。
+
+on:
+  workflow_dispatch:
+  # schedule:                # UTC 15:50 = 北京 23:50，Gitee 日报 23:30 触发约 3 分钟后跑完
+  #   - cron: "50 15 * * 1-5"
+
+permissions:
+  contents: write          # 数据库同步回 main 及部署 Pages
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: 从 Gitee 拉取最新数据库
+        run: |
+          git clone --depth 1 https://gitee.com/QLProjects/ValPulse.git _gitee_src
+          cp _gitee_src/data/valuation.db data/valuation.db
+          rm -rf _gitee_src
+
+      - name: 渲染看板（不抓取、不推送）
+        run: python -m src.pipeline --render-only
+
+      - name: 检查产物
+        run: |
+          test -f reports/index.html || { echo "报告未生成"; exit 1; }
+          ls reports/
+
+      - name: 数据库同步回 main（供本地开发，失败不阻塞部署）
+        run: |
+          git config user.name "valpulse-bot"
+          git config user.email "bot@valpulse.local"
+          git add data/valuation.db
+          if git diff --staged --quiet; then
+            echo "数据库无变化"
+          else
+            git commit -m "chore: 同步 Gitee 估值数据库 $(date -u +%F)"
+            git pull --rebase -X ours origin main || echo "rebase 未完成，继续尝试推送"
+            if git push; then
+              echo "数据库已同步回 main"
+            else
+              echo "::warning::数据库同步失败，不影响看板部署"
+            fi
+          fi
+
+      - name: 部署到 GitHub Pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./reports
+          keep_files: true
