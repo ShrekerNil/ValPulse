@@ -1,0 +1,33 @@
+version: "1.0"
+name: 构建、部署到自有主机
+displayName: 构建、部署到自有主机
+stages:
+- name: 构建
+  displayName: 构建
+  strategy: naturally
+  trigger: auto
+  steps:
+  - step: build@python
+    name: ""
+    displayName: Python 构建
+    pythonVersion: "3.11"
+    commands:
+    - python --version
+    - pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+    - python tools/ci_smoke.py --timeout 120
+    artifacts:
+    - name: BUILD_ARTIFACT
+      path:
+      - ./dist
+      type: .tar.gz
+    notify: []
+    strategy:
+      retry: "0"
+      resource:
+        cpu: "1"
+        memory: "2"
+triggers:
+  trigger: manual
+notify: []
+strategy:
+  blocking: true
