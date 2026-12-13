@@ -18,7 +18,7 @@ stages:
     artifacts:
     - name: BUILD_ARTIFACT
       path:
-      - ./dist
+      - ./
       type: .tar.gz
     notify: []
     strategy:
